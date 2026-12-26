@@ -1,0 +1,25 @@
+{
+ "name": "톡톡 놀이폰 · 아기 놀이터",
+ "short_name": "톡톡 놀이폰",
+ "start_url": "./",
+ "scope": "./",
+ "display": "standalone",
+ "orientation": "portrait",
+ "lang": "ko",
+ "background_color": "#FFE9C6",
+ "theme_color": "#FFE9C6",
+ "icons": [
+  {
+   "src": "garden192.png",
+   "sizes": "192x192",
+   "type": "image/png",
+   "purpose": "any"
+  },
+  {
+   "src": "garden512.png",
+   "sizes": "512x512",
+   "type": "image/png",
+   "purpose": "any maskable"
+  }
+ ]
+}

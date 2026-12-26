@@ -1998,4 +1998,13 @@
     if (GALLERIES[h]) openGallery(h);
     else if ($('app-' + h)) openApp(h);
   })();
+
+  // Guard iOS Safari edge back/forward swipe (white preview screen)
+  document.addEventListener('touchstart', (e) => {
+    const t = e.touches && e.touches[0];
+    if (!t) return;
+    if (t.clientX < 24 || t.clientX > window.innerWidth - 24) {
+      e.preventDefault();
+    }
+  }, { passive: false });
 })();

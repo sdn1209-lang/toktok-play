@@ -402,7 +402,7 @@ input{user-select:text;-webkit-user-select:text}
 .wash-meter i{display:block;height:100%;width:0%;border-radius:999px;background:linear-gradient(90deg,#7FD9FF,#63C7F5 60%,#4AB7EE);transition:width .1s linear}
 .wash-meter .wm-ic{position:absolute;right:-8px;top:-18px;font-size:26px}
 .wash-stage{position:relative;flex:1;width:100%;touch-action:none}
-.wash-hands{position:absolute;left:50%;bottom:9%;width:58%;max-width:258px;transform:translateX(-50%);transition:transform .4s;pointer-events:none}
+.wash-hands{position:absolute;left:50%;bottom:15%;width:64%;max-width:284px;transform:translateX(-50%);transition:transform .4s;pointer-events:none}
 .wash-hands img{width:100%;display:block;filter:drop-shadow(0 10px 8px rgba(40,90,130,.24));transition:filter .4s,transform .4s}
 #wash-scene.clean .wash-hands img{filter:drop-shadow(0 0 18px #8FE0FF) drop-shadow(0 10px 8px rgba(40,90,130,.20));transform:scale(1.05)}
 .wash-soap{position:absolute;right:5%;top:7%;width:22%;max-width:104px;pointer-events:none;filter:drop-shadow(0 6px 4px rgba(40,90,130,.25));animation:soapBob 2.6s ease-in-out infinite}
@@ -544,7 +544,7 @@ input{user-select:text;-webkit-user-select:text}
 .caller-pic{width:min(58vw,225px);height:min(58vw,225px);border-radius:44px;border:5px solid #fff;box-shadow:0 10px 24px rgba(67,50,38,.22);object-fit:contain;padding:12px;background:#EAF8FF;animation:callBounce 1.1s ease-in-out infinite}
 @keyframes callBounce{0%,100%{transform:translateY(0) scale(1)}50%{transform:translateY(-10px) scale(1.04)}}
 .caller-name{font-size:32px}
-.caller-say{font-family:'Gaegu','Jua',sans-serif;font-size:27px;font-weight:700;background:#FFFBF2;border:3px solid var(--ink);border-radius:999px;padding:8px 22px;text-align:center}
+.caller-say{font-family:'Gaegu','Jua',sans-serif;font-size:26px;line-height:1.2;font-weight:700;background:#FFFBF2;border:3px solid var(--ink);border-radius:26px;padding:8px 22px;text-align:center;white-space:nowrap}
 .hangup-btn{width:auto;height:auto;min-width:172px;padding:14px 32px;border-radius:999px;background:#FF6E61;color:#fff;font-size:24px;white-space:nowrap;margin-top:8px}
 
 /* ============ MESSAGES ============ */
@@ -569,7 +569,8 @@ input{user-select:text;-webkit-user-select:text}
 @keyframes songDance{from{transform:scale(1.02) rotate(-1.5deg)}to{transform:scale(1.05) rotate(1.5deg)}}
 
 /* ============ GUIDED 119/112 PRACTICE + TODDLER VISUAL CUES ============ */
-.emg-guide-bar{position:absolute;left:50%;bottom:84px;transform:translateX(-50%);display:none;align-items:center;gap:6px;background:#FFE270;border:3px solid #fff;border-radius:999px;padding:4px 15px;font-size:17px;color:#4A3427;box-shadow:0 4px 0 rgba(67,50,38,.28);z-index:12;white-space:nowrap;pointer-events:none;animation:guideBob 1s ease-in-out infinite}
+.emg-guide-bar{position:absolute;left:50%;top:56px;transform:translateX(-50%);display:none;align-items:center;gap:6px;background:#FFE270;border:3px solid #fff;border-radius:999px;padding:4px 15px;font-size:17px;color:#4A3427;box-shadow:0 4px 0 rgba(67,50,38,.28);z-index:12;white-space:nowrap;pointer-events:none;animation:guideBob 1s ease-in-out infinite}
+#app-phone.emg-guide .phone-display{margin-top:40px}
 #app-phone.emg-guide .emg-guide-bar{display:flex}
 @keyframes guideBob{0%,100%{transform:translateX(-50%) translateY(0) scale(1)}50%{transform:translateX(-50%) translateY(-5px) scale(1.04)}}
 .dial-key.guide-target{position:relative;z-index:4;background:#FFF6C8;color:#3E2A12;animation:keyGlow 1.05s ease-in-out infinite}
@@ -605,7 +606,7 @@ input{user-select:text;-webkit-user-select:text}
 #hot-scene.swiping .hot-cue,#hot-scene.cool .hot-cue{opacity:0}
 
 /* wash scrub cue */
-.wash-cue{position:absolute;left:50%;bottom:30%;transform:translateX(-50%);display:flex;align-items:center;gap:6px;font-size:26px;z-index:8;pointer-events:none;animation:scrubCue 1.15s ease-in-out infinite;transition:opacity .35s ease}
+.wash-cue{position:absolute;left:50%;bottom:36%;transform:translateX(-50%);display:flex;align-items:center;gap:6px;font-size:26px;z-index:8;pointer-events:none;animation:scrubCue 1.15s ease-in-out infinite;transition:opacity .35s ease}
 .wash-cue .wc-arrows{font-size:30px;color:#fff;text-shadow:0 2px 0 rgba(40,110,160,.4);letter-spacing:-3px}
 @keyframes scrubCue{0%,100%{transform:translateX(-62%) rotate(-6deg);opacity:.6}50%{transform:translateX(-38%) rotate(6deg);opacity:1}}
 #wash-scene.scrubbing .wash-cue,#wash-scene.clean .wash-cue,#wash-scene.rinsing .wash-cue{opacity:0}
@@ -686,26 +687,24 @@ input{user-select:text;-webkit-user-select:text}
     <!-- PAGE 1 : PLAYGROUND -->
     <div class="desktop-page" id="page-1">
       <div class="grp-title" style="color:#E06B4A">살아있는 장면</div>
-      <div class="group group-3">
-        <button class="app-icon-btn hero" data-open="living">
+      <div class="group group-4">
+        <button class="app-icon-btn" data-open="living">
           <div class="squircle"><img alt="" src="tiles/bed.webp"/></div>
           <span class="app-label">우리 집</span>
         </button>
-        <button class="app-icon-btn hero" data-open="street">
+        <button class="app-icon-btn" data-open="street">
           <div class="squircle"><img alt="" src="tiles/car.webp"/></div>
           <span class="app-label">부릉 거리</span>
         </button>
-        <button class="app-icon-btn hero" data-open="forest">
+        <button class="app-icon-btn" data-open="forest">
           <div class="squircle"><img alt="" src="tiles/bear.webp"/></div>
           <span class="app-label">숲속 친구</span>
         </button>
+        <button class="app-icon-btn" data-open="safety-hub" aria-label="안전 놀이터">
+          <div class="squircle" style="background:#FBE6DE"><img alt="" src="tiles/safety-safe.webp"/></div>
+          <span class="app-label">안전 놀이터</span>
+        </button>
       </div>
-
-      <button class="safety-hub-btn" data-open="safety-hub" aria-label="안전 놀이터">
-        <span class="shb-icon">🛡️</span>
-        <span class="shb-text"><b>안전 놀이터</b><small>7가지 안전 놀이를 모았어요</small></span>
-        <span class="shb-go">▶</span>
-      </button>
 
       <div class="grp-title" style="color:#4C8F3A">감각·원인결과 놀이</div>
       <div class="group group-4">

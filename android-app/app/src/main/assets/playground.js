@@ -1796,10 +1796,10 @@
         const want = emgGuide.num[emgGuide.step];
         if (num === want) {
           dialed += num;
+          emgGuide.step++;
           phoneDisp.textContent = emgFormat(emgGuide.num.length);
           tone(340 + i * 32, 0.12, 'sine', 0.24);
           speakItem(NUM_WORDS_KO[num] || num, sub);
-          emgGuide.step++;
           emgGuideUpdate();
           burst(e.clientX, e.clientY, 6, '✨');
           if (emgGuide.step >= emgGuide.num.length) { sfx.dingdong(); tone(880, 0.16, 'triangle', 0.2, null, 0.12); }
@@ -1837,7 +1837,7 @@
     emgCallTimers.forEach(clearTimeout); emgCallTimers = [];
     $('caller-pic').src = isFire ? 'tiles/fire-truck.webp' : 'tiles/police-car.webp';
     $('caller-name').textContent = isFire ? '119 소방차 체험' : '112 경찰차 체험';
-    $('caller-say').textContent = isFire ? '애앵~ 불이야! 어른을 불러요!' : '삐뽀삐뽀! 어른을 불러요!';
+    $('caller-say').innerHTML = isFire ? '애앵~ 불이야!<br/>어른을 불러요!' : '삐뽀삐뽀!<br/>어른을 불러요!';
     callOverlay.classList.remove('emg-fire', 'emg-police');
     callOverlay.classList.add('show', isFire ? 'emg-fire' : 'emg-police');
     tone(520, 0.16, 'triangle', 0.2);

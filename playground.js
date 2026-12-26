@@ -683,6 +683,9 @@
     desktop.inert = false;
     bubblesOn = false; if (bRaf) cancelAnimationFrame(bRaf);
     const dov = $('danger-overlay'); if (dov) dov.classList.remove('show');
+    if (callOverlay) { callOverlay.classList.remove('show', 'emg-fire', 'emg-police'); }
+    if (typeof clearEmgGuide === 'function' && emgGuide) clearEmgGuide();
+    if (emgCallTimers) { emgCallTimers.forEach(clearTimeout); emgCallTimers = []; }
     hotDown = false; hotLast = null;
     washScrubbing = false; washLastPt = null;
     beltDragging = false;
@@ -703,6 +706,7 @@
     if (k === 'crosswalk') { cwReset(); sayIds(['w087']); }
     if (k === 'wash') { washReset(); sayIds(['w089']); }
     if (k === 'seatbelt') { beltReset(); sayIds(['w090']); }
+    if (k === 'phone') { dialed = ''; phoneDisp.textContent = '누구를 부를까?'; clearEmgGuide(); callOverlay.classList.remove('emg-fire', 'emg-police'); }
     if (k === 'balloon') balloonReset();
     if (k === 'bubbles') startBubbles();
     if (k === 'paint') requestAnimationFrame(resizeCanvas);
@@ -799,10 +803,10 @@
   // ============================================================
   const streetScene = $('street-scene');
   const VEH = {
-    car:    { img: 'car',        word: 'car',    fx: 'honk',  ground: true,  w: 26, bottom: '9%' },
-    bus:    { img: 'bus',        word: 'bus',    fx: 'honk',  ground: true,  w: 30, bottom: '8.5%' },
-    fire:   { img: 'fire-truck', word: 'fire',   fx: 'siren', ground: true,  w: 32, bottom: '8%' },
-    police: { img: 'police-car', word: 'police', fx: 'siren', ground: true,  w: 27, bottom: '9%' },
+    car:    { img: 'car',        word: 'car',    fx: 'honk',  ground: true,  w: 26, bottom: '12%' },
+    bus:    { img: 'bus',        word: 'bus',    fx: 'honk',  ground: true,  w: 30, bottom: '11.5%' },
+    fire:   { img: 'fire-truck', word: 'fire',   fx: 'siren', ground: true,  w: 32, bottom: '11%' },
+    police: { img: 'police-car', word: 'police', fx: 'siren', ground: true,  w: 27, bottom: '12%' },
     plane:  { img: 'airplane',   word: 'plane',  fx: 'whoosh',ground: false, w: 28, bottom: '58%' }
   };
   // rain drops
@@ -886,9 +890,10 @@
   function foReset(){
     clearTimeout(foResetTimer);
     foState = 'tree'; foGot = 0;
-    forestScene.classList.remove('dropped');
+    forestScene.classList.remove('dropped', 'hide-cue');
+    foTree.classList.add('hint');
     foApples.forEach(a => {
-      a.classList.remove('got', 'dragging');
+      a.classList.remove('got', 'dragging', 'glow');
       a.style.cssText = '';
     });
     foAnimals.forEach(an => an.classList.remove('hover', 'chomp', 'jump', 'wiggle'));
@@ -901,7 +906,9 @@
       sfx.thud(); sayWord('apple');
       setTimeout(() => {
         if (foState !== 'tree') return;
+        foTree.classList.remove('hint');
         forestScene.classList.add('dropped'); foState = 'fallen';
+        foApples.forEach(a => a.classList.add('glow'));
         sfx.hop(); setTimeout(() => sfx.thud(), 380); setTimeout(() => sfx.thud(), 500);
         toast('사과를 동물 입에 끌어다 줘 봐요! 🍎');
       }, 420);
@@ -928,7 +935,7 @@
   function foFeed(appleEl, animalEl){
     const k = animalEl.dataset.animal;
     appleEl.classList.add('got');
-    appleEl.classList.remove('dragging');
+    appleEl.classList.remove('dragging', 'glow');
     appleEl.style.cssText = '';
     foGot++;
     if (foDots[foGot - 1]) foDots[foGot - 1].classList.add('on');
@@ -962,6 +969,8 @@
       const r = a.getBoundingClientRect();
       const sr = forestScene.getBoundingClientRect();
       a.classList.add('dragging');
+      a.classList.remove('glow');
+      forestScene.classList.add('hide-cue');
       a._w = r.width;
       a._ox = e.clientX - r.left; a._oy = e.clientY - r.top;
       a._sx = sr.left; a._sy = sr.top;
@@ -1028,7 +1037,7 @@
     hotHeat = new Array(HOT_N).fill(1);
     hotWisps.forEach(w => { w._px = 0; w._py = 0; w._pr = 0; });
     hotDone = false; hotSaid = false; hotDown = false; hotLast = null;
-    hotScene.classList.remove('cool'); hotCup.classList.remove('cool');
+    hotScene.classList.remove('cool', 'swiping'); hotCup.classList.remove('cool');
     hotResetBtn.classList.remove('show');
     hotHint.textContent = '김 위를 후~ 쓸어서 식혀요!';
     hotRender();
@@ -1086,6 +1095,7 @@
   hotReset();
   hotStage.addEventListener('pointerdown', (e) => {
     if (hotDone) return;
+    hotScene.classList.add('swiping');
     hotDown = true;
     hotLast = { x: e.clientX, y: e.clientY };
     if (e.target.closest('#hot-cup')) hotTap(e.clientX, e.clientY);
@@ -1107,12 +1117,18 @@
   // ============================================================
   const cwLightBox = $('cw-light'), cwRabbit = $('cw-rabbit'), cwHint = $('cw-hint'), cwResetBtn = $('crosswalk-reset');
   let cwLight = 0, cwState = 'wait', cwTimer = null;
+  function cwCueSync(){
+    const ready = cwState === 'wait' && cwLight === 2;
+    cwRabbit.classList.toggle('ready', ready);
+    cwLightBox.classList.toggle('hint', cwState === 'wait' && cwLight !== 2);
+  }
   function cwSetLight(i, speak = true){
     cwLight = i;
     cwLightBox.querySelector('.red').classList.toggle('on', i === 0);
     cwLightBox.querySelector('.yellow').classList.toggle('on', i === 1);
     cwLightBox.querySelector('.green').classList.toggle('on', i === 2);
     if (cwState === 'wait') cwHint.textContent = i === 2 ? '토끼를 눌러 건너요!' : '신호등을 눌러요!';
+    cwCueSync();
     if (!speak) return;
     if (i === 0) { sfx.low(); sayIds([V.RED]); }
     else if (i === 1) { sfx.tick(); setTimeout(() => sfx.tick(), 110); }
@@ -1121,10 +1137,11 @@
   function cwReset(){
     clearTimeout(cwTimer);
     cwState = 'wait';
-    cwRabbit.classList.remove('walking');
+    cwRabbit.classList.remove('walking', 'ready');
     cwResetBtn.classList.remove('show');
     cwHint.style.display = '';
     cwSetLight(0, false);
+    cwCueSync();
   }
   cwLightBox.addEventListener('click', () => { if (cwState === 'crossing') return; if (cwState === 'crossed') { cwReset(); return; } cwSetLight((cwLight + 1) % 3); });
   cwRabbit.addEventListener('click', (e) => {
@@ -1137,12 +1154,14 @@
       return;
     }
     cwState = 'crossing';
+    cwCueSync();
     cwHint.textContent = '건너요! 🐰';
     cwRabbit.classList.add('walking');
     sfx.chime();
     cwTimer = setTimeout(() => {
       cwState = 'crossed';
       cwRabbit.classList.remove('walking');
+      cwCueSync();
       cwHint.textContent = '잘 건넜어요! 🎉';
       celebrate();
       sayIds([V.PRAISE, V.SUPER]);
@@ -1175,7 +1194,7 @@
     clearTimeout(washTimer);
     washDone = false; washScrubbing = false; washLastPt = null; washSaid = false;
     washSetPct(0);
-    washScene.classList.remove('clean', 'rinsing');
+    washScene.classList.remove('clean', 'rinsing', 'scrubbing');
     washFoam.classList.remove('rinsing');
     washFoam.innerHTML = '';
     washResetBtn.classList.remove('show');
@@ -1219,6 +1238,7 @@
     if (washDone) return;
     e.preventDefault();
     washScrubbing = true;
+    washScene.classList.add('scrubbing');
     washLastPt = { x: e.clientX, y: e.clientY };
     if (!washSaid) { washSaid = true; sayIds(['w089']); }
     spawnFoam(e.clientX, e.clientY, true);
@@ -1692,15 +1712,71 @@
   $$('[data-open-safety]').forEach(btn => btn.addEventListener('click', () => openGallery('safety', null, null, Number(btn.dataset.openSafety) || 0)));
 
   // ============================================================
-  // 15. PHONE
+  // 15. PHONE (normal dial + guided 119/112 practice)
   // ============================================================
   const phoneDisp = $('phone-display'), dialGrid = $('dial-grid');
   let dialed = '';
+  let emgGuide = null;           // { num:'119'|'112', step:0..3 } while in guided practice
+  const dialKeysByNum = {};
+  function emgFormat(n){ return dialed + ' _'.repeat(Math.max(0, n - emgGuide.step)); }
+  function emgGuideUpdate(){
+    const phoneScreen = $('app-phone'), bar = $('emg-guide-bar'), txt = $('emg-guide-text');
+    $$('.dial-key').forEach(k => k.classList.remove('guide-target'));
+    $('btn-call').classList.remove('guide-target');
+    if (!emgGuide) { phoneScreen.classList.remove('emg-guide'); txt.textContent = ''; return; }
+    phoneScreen.classList.add('emg-guide');
+    const isFire = emgGuide.num === '119';
+    if (emgGuide.step < emgGuide.num.length) {
+      const want = emgGuide.num[emgGuide.step];
+      const key = dialKeysByNum[want];
+      if (key) key.classList.add('guide-target');
+      txt.textContent = (isFire ? '🚒' : '🚓') + ` 반짝이는 ${want}를 눌러요!`;
+    } else {
+      $('btn-call').classList.add('guide-target');
+      txt.textContent = '이제 초록 버튼을 눌러요!';
+    }
+  }
+  function clearEmgGuide(){
+    emgGuide = null;
+    emgGuideUpdate();
+    $('btn-call').classList.remove('wrong');
+  }
+  function startEmgGuide(num){
+    stopSpeech();
+    openApp('phone');
+    dialed = '';
+    emgGuide = { num: String(num), step: 0 };
+    phoneDisp.textContent = '1 1 ' + (num === '119' ? '9' : '2');
+    emgGuideUpdate();
+    sfx.chime();
+    sayIds([num === '119' ? 'w013' : 'w012']);  // 소방차 / 경찰차
+  }
   DIAL_KEYS.forEach(([num, sub], i) => {
     const k = document.createElement('button');
     k.className = 'wood-btn dial-key';
+    k.dataset.num = num;
     k.innerHTML = `<span>${num}</span><small>${sub}</small>`;
-    k.addEventListener('click', () => {
+    dialKeysByNum[num] = k;
+    k.addEventListener('click', (e) => {
+      if (emgGuide) {
+        const want = emgGuide.num[emgGuide.step];
+        if (num === want) {
+          dialed += num;
+          phoneDisp.textContent = emgFormat(emgGuide.num.length);
+          tone(340 + i * 32, 0.12, 'sine', 0.24);
+          speakItem(NUM_WORDS_KO[num] || num, sub);
+          emgGuide.step++;
+          emgGuideUpdate();
+          burst(e.clientX, e.clientY, 6, '✨');
+          if (emgGuide.step >= emgGuide.num.length) { sfx.dingdong(); tone(880, 0.16, 'triangle', 0.2, null, 0.12); }
+          return;
+        }
+        // wrong key: gentle friendly wiggle, target keeps glowing
+        k.classList.remove('wrong'); void k.offsetWidth; k.classList.add('wrong');
+        sfx.low(); tone(300, 0.1, 'sine', 0.12, 250);
+        setTimeout(() => k.classList.remove('wrong'), 420);
+        return;
+      }
       if (dialed.length >= 11) dialed = '';
       dialed += num;
       phoneDisp.textContent = dialed;
@@ -1710,38 +1786,74 @@
     dialGrid.appendChild(k);
   });
   $('btn-dial-del').addEventListener('click', () => {
+    if (emgGuide) {
+      // guided mode: backspace steps the practice back one digit
+      if (emgGuide.step > 0) { emgGuide.step--; dialed = dialed.slice(0, -1); phoneDisp.textContent = emgFormat(emgGuide.num.length); emgGuideUpdate(); }
+      tone(260, 0.08, 'sine', 0.15);
+      return;
+    }
     dialed = dialed.slice(0, -1);
     phoneDisp.textContent = dialed || '누구를 부를까?';
     tone(260, 0.08, 'sine', 0.15);
   });
   const callOverlay = $('call-overlay');
-  $('btn-call').addEventListener('click', () => {
+  let emgCallTimers = [];
+  function openEmgCall(num){
+    const isFire = num === '119';
+    emgCallTimers.forEach(clearTimeout); emgCallTimers = [];
+    $('caller-pic').src = isFire ? 'tiles/fire-truck.webp' : 'tiles/police-car.webp';
+    $('caller-name').textContent = isFire ? '119 소방차 체험' : '112 경찰차 체험';
+    $('caller-say').textContent = isFire ? '애앵~ 불이야! 어른을 불러요!' : '삐뽀삐뽀! 어른을 불러요!';
+    callOverlay.classList.remove('emg-fire', 'emg-police');
+    callOverlay.classList.add('show', isFire ? 'emg-fire' : 'emg-police');
+    tone(520, 0.16, 'triangle', 0.2);
+    setTimeout(() => tone(680, 0.2, 'triangle', 0.22), 190);
+    sfx.siren();
+    sayPhrase(isFire ? '애앵~ 불 꺼요' : '삐뽀삐뽀!');
+    emgCallTimers.push(setTimeout(() => {
+      confetti(70);
+      confettiBurst(innerWidth / 2, innerHeight * 0.42, 28);
+      sfx.tada();
+    }, 800));
+    emgCallTimers.push(setTimeout(() => { sayIds([V.PRAISE, V.SUPER]); }, isFire ? 2500 : 1500));
+  }
+  $('btn-call').addEventListener('click', (e) => {
+    if (emgGuide) {
+      if (emgGuide.step < emgGuide.num.length) {
+        const btn = $('btn-call');
+        btn.classList.remove('wrong'); void btn.offsetWidth; btn.classList.add('wrong');
+        sfx.low();
+        setTimeout(() => btn.classList.remove('wrong'), 420);
+        const key = dialKeysByNum[emgGuide.num[emgGuide.step]];
+        if (key) { key.classList.remove('guide-target'); void key.offsetWidth; key.classList.add('guide-target'); }
+        return;
+      }
+      openEmgCall(emgGuide.num);
+      return;
+    }
     const c = rnd(CALLERS);
     $('caller-pic').src = c.img;
     $('caller-name').textContent = `${c.ko} · ${c.en}`;
     $('caller-say').textContent = `여보세요? 안녕, ${babyName}!`;
+    callOverlay.classList.remove('emg-fire', 'emg-police');
     callOverlay.classList.add('show');
     tone(480, 0.18, 'triangle', 0.2);
     setTimeout(() => tone(620, 0.22, 'triangle', 0.22), 200);
     sayIds(['w076']);
   });
   $('btn-hangup').addEventListener('click', () => {
-    callOverlay.classList.remove('show'); stopSpeech();
+    emgCallTimers.forEach(clearTimeout); emgCallTimers = [];
+    callOverlay.classList.remove('show', 'emg-fire', 'emg-police');
+    stopSpeech();
     tone(320, 0.15, 'sine', 0.18, 190);
+    clearEmgGuide();
     dialed = '';
     phoneDisp.textContent = '누구를 부를까?';
   });
   $$('[data-emg]').forEach(btn => {
-    btn.addEventListener('click', () => {
-      const num = btn.dataset.emg;
-      const isFire = num === '119';
-      $('caller-pic').src = isFire ? 'tiles/fire-truck.webp' : 'tiles/police-car.webp';
-      $('caller-name').textContent = isFire ? '119 소방차 체험' : '112 경찰차 체험';
-      $('caller-say').textContent = '체험이에요! 위험할 땐 어른을 불러요!';
-      callOverlay.classList.add('show');
-      tone(520, 0.16, 'triangle', 0.2);
-      setTimeout(() => tone(680, 0.2, 'triangle', 0.22), 190);
-      sayIds(['w091']);
+    btn.addEventListener('click', (e) => {
+      burst(e.clientX, e.clientY, 7, '✨');
+      startEmgGuide(btn.dataset.emg);
     });
   });
 

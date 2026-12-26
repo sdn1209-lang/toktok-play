@@ -170,10 +170,10 @@
     { name:'분홍', en:'Pink · 꽃', bg:'#FFA9C8' }
   ];
   const SONGS = [
-    { key:'twinkle', seg:[0.0, 30.576], icon:'sun', name:'반짝반짝 작은별', bg:'#FFF0A8' },
-    { key:'butterfly', seg:[30.926, 30.528], icon:'flower', name:'나비야', bg:'#FFD8E8' },
-    { key:'bear', seg:[61.804, 30.168], icon:'bear', name:'곰 세 마리', bg:'#FFE4C2' },
-    { key:'birthday', seg:[92.322, 25.536], icon:'music', name:'생일 축하해요', bg:'#D4F2E0' }
+    { key:'twinkle', seg:[0.0, 30.9], icon:'sun', name:'반짝반짝 작은별', bg:'#FFF0A8' },
+    { key:'butterfly', seg:[31.35, 35.186], icon:'flower', name:'나비야', bg:'#FFD8E8' },
+    { key:'bear', seg:[66.986, 27.082], icon:'bear', name:'곰 세 마리', bg:'#FFE4C2' },
+    { key:'birthday', seg:[94.518, 15.364], icon:'music', name:'생일 축하해요', bg:'#D4F2E0' }
   ];
   const CRAYONS = ['#E64B3C','#FF922B','#FCC419','#40C057','#228BE6','#9C36B5','#F06595','#433226'];
 
@@ -269,61 +269,156 @@
     thud(){ tone(110, 0.16, 'sine', 0.3, 60); noise(0.08, 300, 120, 0.15); },
     popBig(){ noise(0.09, 2200, 500, 0.32); tone(230, 0.13, 'sine', 0.3, 55); },
     balloonPitch(level){ const f = [330, 440, 554, 698][Math.max(0, level - 1)] || 330; tone(f, 0.2, 'triangle', 0.24, f * 1.03); },
-    note(name){ const f = { 도:261.63, 레:293.66, 미:329.63, 파:349.23, 솔:392, 라:440, 시:493.88 }[name] || 523.25; tone(f, 0.4, 'triangle', 0.26); }
+    note(name){ const f = { 도:261.63, 레:293.66, 미:329.63, 파:349.23, 솔:392, 라:440, 시:493.88 }[name] || 523.25; tone(f, 0.4, 'triangle', 0.26); },
+    snap(){ tone(1850, 0.03, 'square', 0.15); tone(760, 0.07, 'triangle', 0.24, null, 0.02); tone(1380, 0.04, 'square', 0.10, null, 0.07); },
+    splash(){ noise(0.7, 2600, 900, 0.18, 0, 0.9); }
   };
 
   // ============================================================
-  // Voice sprite engine
+  // Voice sprite engine — WebAudio buffers (PRIMARY) + <audio> fallback
+  // ------------------------------------------------------------
+  // Android WebView often ignores/fails `audio.currentTime = start` on a big
+  // MP3 sprite (missing byte-range / seek snaps back to 0), which made every
+  // item play the very first sound. So every sprite is fetched once, decoded
+  // into an AudioBuffer (PCM in memory) and played with
+  // AudioBufferSourceNode.start(0, offset, duration) — sample accurate.
+  // Only if fetch/decode/AudioContext is unavailable do we fall back to the
+  // <audio> element (waiting for loadedmetadata + seeked before play()).
   // ============================================================
-  const playerKo = $('voice-player-ko');
-  const playerBoth = $('voice-player-both');
-  let playback = 0, stopTimer = null, queueTimers = [], fallbackSource = null;
-  const spriteBuffers = { ko: null, both: null };
+  function ensureCtx(){
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return null;
+      if (!audioCtx) audioCtx = new AC();
+      return audioCtx;
+    } catch { return null; }
+  }
+  const SPRITE_URL = { ko: 'voice-ko.mp3', both: 'voice-both.mp3', songs: 'songs.mp3' };
+  const spriteBuffers = { ko: null, both: null, songs: null };
+  const spriteLoading = {};
+  const audioLog = [];
+  window.__toktokAudioLog = audioLog;
+
+  function fetchArrayBuffer(url){
+    return new Promise((resolve, reject) => {
+      let done = false;
+      const ok = (ab) => { if (!done) { done = true; resolve(ab); } };
+      const bad = (e) => { if (!done) { done = true; reject(e || new Error('fetch failed')); } };
+      const tryXhr = () => {
+        try {
+          const xhr = new XMLHttpRequest();
+          xhr.open('GET', url, true); xhr.responseType = 'arraybuffer';
+          xhr.onload = () => { if ((xhr.status === 200 || xhr.status === 0) && xhr.response && xhr.response.byteLength > 0) ok(xhr.response); else bad(new Error('xhr ' + xhr.status)); };
+          xhr.onerror = () => bad(new Error('xhr error'));
+          xhr.send();
+        } catch (e) { bad(e); }
+      };
+      try {
+        fetch(url).then(r => { if (!r.ok) throw new Error('http ' + r.status); return r.arrayBuffer(); }).then(ok).catch(tryXhr);
+      } catch (e) { tryXhr(); }
+    });
+  }
+  function loadSprite(name){
+    if (spriteBuffers[name]) return Promise.resolve(spriteBuffers[name]);
+    if (spriteLoading[name]) return spriteLoading[name];
+    const ctx = ensureCtx();
+    if (!ctx) return Promise.reject(new Error('no AudioContext'));
+    spriteLoading[name] = fetchArrayBuffer(SPRITE_URL[name])
+      .then(ab => new Promise((res, rej) => {
+        let settled = false;
+        const ok = (b) => { if (!settled) { settled = true; res(b); } };
+        const no = (e) => { if (!settled) { settled = true; rej(e || new Error('decode error')); } };
+        try {
+          const p = ctx.decodeAudioData(ab, ok, no);
+          if (p && p.then) p.then(ok).catch(no);
+        } catch (e) { no(e); }
+      }))
+      .then(buf => { spriteBuffers[name] = buf; return buf; })
+      .catch(err => { spriteLoading[name] = null; throw err; });
+    return spriteLoading[name];
+  }
+  function preloadSprites(){
+    ['ko', 'both', 'songs'].forEach(n => { loadSprite(n).catch(() => {}); });
+  }
+  // Warm the AudioContext + buffers on the very first touch/click.
+  window.addEventListener('pointerdown', function unlockAudio(){
+    try { const ctx = ensureCtx(); if (ctx && ctx.state === 'suspended') ctx.resume(); } catch {}
+    preloadSprites();
+  }, { passive: true });
+
+  let playback = 0, stopTimer = null, queueTimers = [], activeVoiceSrc = null;
+  const fallbackAudio = {};
+  function fallbackEl(name){
+    if (!fallbackAudio[name]) {
+      const a = new Audio(SPRITE_URL[name]);
+      a.preload = 'auto'; a.setAttribute('playsinline', '');
+      fallbackAudio[name] = a;
+    }
+    return fallbackAudio[name];
+  }
   const mode = () => dualLang ? 'both' : 'ko';
+  function stopVoiceSrc(){
+    if (activeVoiceSrc) { try { activeVoiceSrc.onended = null; activeVoiceSrc.stop(); } catch {} activeVoiceSrc = null; }
+  }
   function stopSpeech(){
     playback++;
     clearTimeout(stopTimer);
     queueTimers.forEach(clearTimeout); queueTimers = [];
-    try { playerKo.pause(); } catch {}
-    try { playerBoth.pause(); } catch {}
-    if (fallbackSource) { try { fallbackSource.stop(); } catch {} fallbackSource = null; }
+    stopVoiceSrc();
+    Object.keys(fallbackAudio).forEach(k => { if (k !== 'songs') { try { fallbackAudio[k].pause(); } catch {} } });
+  }
+  // Last-resort <audio> playback: wait for metadata → seek → seeked → play.
+  function fallbackPlay(name, start, dur, token){
+    const a = fallbackEl(name);
+    const check = () => (name === 'songs' ? true : token === playback);
+    try { a.pause(); } catch {}
+    const seekPlay = () => {
+      if (!check()) return;
+      const playNow = () => {
+        if (!check()) return;
+        try {
+          const pr = a.play();
+          if (pr && pr.then) pr.then(() => {
+            clearTimeout(stopTimer);
+            stopTimer = setTimeout(() => { try { a.pause(); } catch {} }, (dur + 0.08) * 1000);
+          }).catch(() => {});
+        } catch {}
+      };
+      try { a.currentTime = start; } catch {}
+      if (Math.abs(a.currentTime - start) < 0.08) { playNow(); return; }
+      const onSeeked = () => { a.removeEventListener('seeked', onSeeked); playNow(); };
+      a.addEventListener('seeked', onSeeked);
+    };
+    if (a.readyState >= 1) seekPlay();
+    else {
+      const onMeta = () => { a.removeEventListener('loadedmetadata', onMeta); seekPlay(); };
+      a.addEventListener('loadedmetadata', onMeta);
+      try { a.load(); } catch {}
+    }
   }
   function playSeg(m, start, dur, token){
     if (token !== playback) return;
-    const player = m === 'both' ? playerBoth : playerKo;
-    const url = m === 'both' ? 'voice-both.mp3' : 'voice-ko.mp3';
     const ctx = getAudio();
-    const playFallback = async () => {
-      if (token !== playback) return;
-      try {
-        if (!ctx) throw Error();
-        if (!spriteBuffers[m]) {
-          const res = await fetch(url);
-          if (!res.ok) throw Error();
-          spriteBuffers[m] = await ctx.decodeAudioData(await res.arrayBuffer());
-        }
+    if (audioLog.length > 120) audioLog.shift();
+    audioLog.push({ name: m, start: Math.round(start * 1000) / 1000, dur: Math.round(dur * 1000) / 1000, via: ctx ? 'webAudio' : 'audioEl', t: Date.now() });
+    if (ctx) {
+      try { if (ctx.state === 'suspended') ctx.resume(); } catch {}
+      loadSprite(m).then(buf => {
         if (token !== playback) return;
-        const src = ctx.createBufferSource();
-        src.buffer = spriteBuffers[m];
-        src.connect(ctx.destination);
-        fallbackSource = src;
-        src.start(0, start, dur + 0.08);
-      } catch {}
-    };
-    try {
-      player.currentTime = start;
-      const p = player.play();
-      if (p && p.then) {
-        p.then(() => {
-          if (token !== playback) { player.pause(); return; }
-          clearTimeout(stopTimer);
-          stopTimer = setTimeout(() => { if (token === playback) player.pause(); }, (dur + 0.08) * 1000);
-        }).catch(playFallback);
-      } else {
-        clearTimeout(stopTimer);
-        stopTimer = setTimeout(() => { if (token === playback) player.pause(); }, (dur + 0.08) * 1000);
-      }
-    } catch { playFallback(); }
+        try {
+          stopVoiceSrc();
+          const src = ctx.createBufferSource();
+          src.buffer = buf; src.connect(ctx.destination);
+          activeVoiceSrc = src;
+          src.onended = () => { if (activeVoiceSrc === src) activeVoiceSrc = null; };
+          const off = Math.max(0, Math.min(start, Math.max(0, buf.duration - 0.02)));
+          const len = Math.max(0.02, Math.min(dur + 0.06, Math.max(0.02, buf.duration - off)));
+          src.start(0, off, len);
+        } catch { fallbackPlay(m, start, dur, token); }
+      }).catch(() => fallbackPlay(m, start, dur, token));
+    } else {
+      fallbackPlay(m, start, dur, token);
+    }
   }
   function sayIds(ids, opts = {}){
     stopSpeech();
@@ -467,24 +562,15 @@
   updateClock(); setInterval(updateClock, 20000);
 
   const btnLang = $('btn-lang'), btnLockTop = $('btn-lock-top'), btnGuide = $('btn-guide'), btnSoundTop = $('btn-sound-top'), modalLockBtn = $('modal-lock-btn');
-  // Android APK(WebView) mode: native screen-pinning bridge provided by MainActivity.java
-  const NATIVE = !!(window.ToktokAndroid && window.ToktokAndroid.startLockTask);
-  function nativeStartPin(){ if (NATIVE) { try { window.ToktokAndroid.startLockTask(); } catch {} } }
-  function nativeStopPin(){ if (NATIVE) { try { window.ToktokAndroid.stopLockTask(); } catch {} } }
   function syncToggles(){
     btnLang.textContent = dualLang ? '한/EN' : '한글만';
     btnLang.classList.toggle('on', dualLang);
-    btnLockTop.textContent = isLocked ? '🔒 잠금됨' : (NATIVE ? '🔒 아기 잠금' : '🔓 잠금');
+    btnLockTop.textContent = isLocked ? '🔒 잠금됨' : '🔓 잠금';
     btnLockTop.classList.toggle('on', isLocked);
     btnSoundTop.textContent = soundOn ? '🔊' : '🔇';
     btnSoundTop.classList.toggle('on', soundOn);
     if (modalLockBtn) modalLockBtn.textContent = isLocked ? '🔓 잠금 끄기' : '🔒 잠금 켜기';
     $$('[data-sound-btn]').forEach(b => b.textContent = soundOn ? '🔊' : '🔇');
-  }
-  if (NATIVE) {
-    if (btnGuide) btnGuide.textContent = '설정'; // keep the status bar from overflowing on phones
-    const pinBtn0 = $('btn-pin'); if (pinBtn0) pinBtn0.style.display = '';
-    const pinNote0 = $('guide-pin-note'); if (pinNote0) pinNote0.style.display = '';
   }
   syncToggles();
 
@@ -528,13 +614,11 @@
     onTap: () => {
       isLocked = true; prefs.setItem('garden-locked', '1'); syncToggles();
       tone(320, 0.14, 'triangle', 0.2);
-      if (NATIVE) { nativeStartPin(); toast('🔒 아기 잠금! 화면 고정 중 — 해제는 3초 꾹'); }
-      else toast('🔒 잠금! 해제는 3초 꾹 누르세요');
+      toast('🔒 잠금! 해제는 3초 꾹 누르세요');
     },
     onHold: () => {
       isLocked = false; prefs.setItem('garden-locked', '0'); syncToggles();
       tone(560, 0.14, 'triangle', 0.2);
-      if (NATIVE) nativeStopPin();
       toast('🔓 잠금이 풀렸어요');
     },
     hint: '3초 동안 꾹 누르면 잠금이 풀려요'
@@ -569,32 +653,9 @@
   });
   if (modalLockBtn) modalLockBtn.addEventListener('click', () => {
     isLocked = !isLocked; prefs.setItem('garden-locked', isLocked ? '1' : '0'); syncToggles();
-    if (isLocked) {
-      guideModal.classList.remove('show');
-      if (NATIVE) { nativeStartPin(); toast('🔒 아기 잠금! 화면 고정 중 — 해제는 3초 꾹'); }
-      else toast('🔒 잠금! 해제는 3초 꾹 누르세요');
-    } else nativeStopPin();
-  });
-  const pinBtn = $('btn-pin');
-  if (pinBtn) pinBtn.addEventListener('click', () => {
-    isLocked = true; prefs.setItem('garden-locked', '1'); syncToggles();
-    guideModal.classList.remove('show');
-    nativeStartPin();
-    toast('🔒 아기 잠금! 화면 고정 중 — 해제는 3초 꾹');
+    if (isLocked) { guideModal.classList.remove('show'); toast('🔒 잠금! 해제는 3초 꾹 누르세요'); }
   });
   $('btn-close-guide').addEventListener('click', () => guideModal.classList.remove('show'));
-
-  // Native screen-pinning state sync (APK only): if pinning ends outside the app, reflect it
-  if (NATIVE) {
-    let wasPinned = false;
-    setInterval(() => {
-      let pinned = false;
-      try { pinned = !!window.ToktokAndroid.isLockTaskActive(); } catch {}
-      if (wasPinned && !pinned) toast('화면 고정이 풀렸어요 — 잠금을 풀려면 3초 꾹 누르세요');
-      wasPinned = pinned;
-      if (pinned && !isLocked) { isLocked = true; prefs.setItem('garden-locked', '1'); syncToggles(); }
-    }, 1500);
-  }
 
   // ============================================================
   // Home paging
@@ -621,6 +682,11 @@
     $$('.subapp').forEach(a => a.classList.remove('active'));
     desktop.inert = false;
     bubblesOn = false; if (bRaf) cancelAnimationFrame(bRaf);
+    const dov = $('danger-overlay'); if (dov) dov.classList.remove('show');
+    hotDown = false; hotLast = null;
+    washScrubbing = false; washLastPt = null;
+    beltDragging = false;
+    if (foState !== 'tree') foReset();
     currentApp = null;
     try { window.speechSynthesis && window.speechSynthesis.cancel && window.speechSynthesis.cancel(); } catch {}
   }
@@ -694,7 +760,7 @@
     milk(){ sfx.gulp(); },
     puppy(){ sfx.bark(); }
   };
-  $$('.liv-item, .liv-clock').forEach(el => {
+  $$('#living-scene [data-item]').forEach(el => {
     el.addEventListener('click', (e) => {
       const k = el.dataset.item; if (!WORD[k]) return;
       el.animate([
@@ -733,11 +799,11 @@
   // ============================================================
   const streetScene = $('street-scene');
   const VEH = {
-    car:    { img: 'car',        word: 'car',    fx: 'honk',  ground: true },
-    bus:    { img: 'bus',        word: 'bus',    fx: 'honk',  ground: true },
-    fire:   { img: 'fire-truck', word: 'fire',   fx: 'siren', ground: true },
-    police: { img: 'police-car', word: 'police', fx: 'siren', ground: true },
-    plane:  { img: 'airplane',   word: 'plane',  fx: 'whoosh',ground: false }
+    car:    { img: 'car',        word: 'car',    fx: 'honk',  ground: true,  w: 26, bottom: '9%' },
+    bus:    { img: 'bus',        word: 'bus',    fx: 'honk',  ground: true,  w: 30, bottom: '8.5%' },
+    fire:   { img: 'fire-truck', word: 'fire',   fx: 'siren', ground: true,  w: 32, bottom: '8%' },
+    police: { img: 'police-car', word: 'police', fx: 'siren', ground: true,  w: 27, bottom: '9%' },
+    plane:  { img: 'airplane',   word: 'plane',  fx: 'whoosh',ground: false, w: 28, bottom: '58%' }
   };
   // rain drops
   (function buildRain(){
@@ -756,15 +822,15 @@
     btn.addEventListener('click', (e) => {
       const k = btn.dataset.veh, v = VEH[k]; if (!v) return;
       const img = document.createElement('img');
-      img.src = `tiles/${v.img}.webp`; img.alt = WORD[v.word][0]; img.className = 'zoom-veh';
-      if (v.ground) img.style.bottom = '2%';
-      else { img.style.bottom = '43%'; img.style.width = '38%'; }
+      img.src = `tiles/${v.img}.webp`; img.alt = WORD[v.word][0]; img.className = 'zoom-veh' + (v.ground ? '' : ' plane');
+      img.style.width = v.w + '%';
+      img.style.bottom = v.bottom;
       streetScene.appendChild(img);
       const W = streetScene.clientWidth;
       const frames = v.ground
-        ? [ { transform: `translateX(${-0.38 * W}px)` }, { transform: `translateX(${1.15 * W}px)` } ]
-        : [ { transform: `translateX(${-0.4 * W}px) translateY(0) rotate(-4deg)` }, { transform: `translateX(${0.5 * W}px) translateY(-6%) rotate(2deg)` }, { transform: `translateX(${1.2 * W}px) translateY(3%) rotate(-2deg)` } ];
-      const anim = img.animate(frames, { duration: v.ground ? 2300 : 2600, easing: 'cubic-bezier(.3,.5,.5,1)' });
+        ? [ { transform: `translateX(${-0.45 * W}px)` }, { transform: `translateX(${1.18 * W}px)` } ]
+        : [ { transform: `translateX(${-0.45 * W}px) translateY(0) rotate(-4deg)` }, { transform: `translateX(${0.55 * W}px) translateY(-6%) rotate(2deg)` }, { transform: `translateX(${1.22 * W}px) translateY(3%) rotate(-2deg)` } ];
+      const anim = img.animate(frames, { duration: v.ground ? 2500 : 2800, easing: 'cubic-bezier(.3,.5,.5,1)' });
       anim.onfinish = () => img.remove();
       if (v.fx === 'honk') { sfx.honk(); setTimeout(() => sfx.honk(), 650); }
       else if (v.fx === 'siren') sfx.siren();
@@ -807,18 +873,26 @@
   $$('.wbtn').forEach(b => b.addEventListener('click', (e) => { setWeather(b.dataset.w); burst(e.clientX, e.clientY, 5); }));
 
   // ============================================================
-  // 3. FOREST SCENE
+  // 3. FOREST SCENE — tap tree → apples drop → drag an apple to a mouth
   // ============================================================
   const forestScene = $('forest-scene');
   const foTree = $('fo-tree');
   const foApples = $$('.fo-apple');
   const foDots = $$('.fo-dot');
+  const foAnimals = $$('.fo-animal');
   let foState = 'tree', foGot = 0, foResetTimer = null;
+  const ANIMAL_PHRASE = { rabbit:'깡충깡충!', bear:'어흥! 포근해요', elephant:'뿌우~ 긴 코!', lion:'어흥! 멋져요', frog:'개굴개굴 점프!', duck:'꽥꽥 헤엄쳐요' };
+  const ANIMAL_SFX = { rabbit(){ sfx.hop(); }, bear(){ sfx.growl(); }, elephant(){ sfx.trumpet(); }, lion(){ sfx.roar(); }, frog(){ sfx.croak(); setTimeout(() => sfx.hop(), 200); }, duck(){ sfx.quack(); } };
   function foReset(){
     clearTimeout(foResetTimer);
     foState = 'tree'; foGot = 0;
     forestScene.classList.remove('dropped');
-    foApples.forEach(a => a.classList.remove('got'));
+    foApples.forEach(a => {
+      a.classList.remove('got', 'dragging');
+      a.style.cssText = '';
+    });
+    foAnimals.forEach(an => an.classList.remove('hover', 'chomp', 'jump', 'wiggle'));
+    $$('.fo-crunch', forestScene).forEach(c => c.remove());
     foDots.forEach(d => d.classList.remove('on'));
   }
   foTree.addEventListener('click', () => {
@@ -829,34 +903,100 @@
         if (foState !== 'tree') return;
         forestScene.classList.add('dropped'); foState = 'fallen';
         sfx.hop(); setTimeout(() => sfx.thud(), 380); setTimeout(() => sfx.thud(), 500);
+        toast('사과를 동물 입에 끌어다 줘 봐요! 🍎');
       }, 420);
     } else if (foState === 'done') {
       foReset();
     } else if (foState === 'fallen') {
-      // tap tree again → shake, apples still on the grass
       foTree.classList.remove('shake'); void foTree.offsetWidth; foTree.classList.add('shake');
       sfx.thud();
     }
   });
-  foApples.forEach(a => a.addEventListener('click', (e) => {
-    if (foState !== 'fallen' || a.classList.contains('got')) return;
-    a.classList.add('got');
+  function foAnimalAt(appleEl){
+    const r = appleEl.getBoundingClientRect();
+    const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+    let best = null, bestD = 1e9;
+    foAnimals.forEach(an => {
+      const a = an.getBoundingClientRect();
+      const inside = cx > a.left - a.width * 0.2 && cx < a.right + a.width * 0.2 && cy > a.top - a.height * 0.15 && cy < a.bottom + a.height * 0.2;
+      if (!inside) return;
+      const d = Math.hypot(cx - (a.left + a.width / 2), cy - (a.top + a.height * 0.45));
+      if (d < bestD) { bestD = d; best = an; }
+    });
+    return best;
+  }
+  function foFeed(appleEl, animalEl){
+    const k = animalEl.dataset.animal;
+    appleEl.classList.add('got');
+    appleEl.classList.remove('dragging');
+    appleEl.style.cssText = '';
     foGot++;
-    foDots[foGot - 1].classList.add('on');
-    sfx.pop();
-    burst(e.clientX, e.clientY, 6, '🍎');
-    if (foGot === 1) sayIds(['w034']);
-    else if (foGot === 2) sayIds(['w035']);
+    if (foDots[foGot - 1]) foDots[foGot - 1].classList.add('on');
+    const r = animalEl.getBoundingClientRect();
+    animalEl.classList.remove('jump', 'wiggle', 'chomp'); void animalEl.offsetWidth; animalEl.classList.add('chomp');
+    if (ANIMAL_SFX[k] && k !== 'elephant' && k !== 'lion' && k !== 'bear') ANIMAL_SFX[k]();
+    sfx.gulp();
+    burst(r.left + r.width / 2, r.top + r.height * 0.42, 8, '❤️');
+    burst(r.left + r.width / 2, r.top + r.height * 0.3, 5, '🍎');
+    const c = document.createElement('div');
+    c.className = 'fo-crunch';
+    c.textContent = rnd(['아삭아삭!', '냠냠! 아삭!', '맛있어! 아삭!']);
+    c.style.left = Math.max(4, Math.min(innerWidth - 110, r.left + r.width / 2 - 42)) + 'px';
+    c.style.top = Math.max(60, r.top - 6) + 'px';
+    forestScene.appendChild(c);
+    setTimeout(() => c.remove(), 1000);
     if (foGot >= 3) {
       foState = 'done';
-      sayIds([V.PRAISE, V.SUPER]);
-      celebrate();
-      foResetTimer = setTimeout(foReset, 3600);
+      sayIds([V.PRAISE, V.SUPER], { delay: 0.25 });
+      confetti(70);
+      setTimeout(() => { sfx.tada(); confettiBurst(r.left + r.width / 2, r.top + r.height * 0.4, 30); }, 260);
+      foResetTimer = setTimeout(foReset, 4200);
+    } else {
+      sayIds([V.PRAISE]);
     }
-  }));
-  const ANIMAL_PHRASE = { rabbit:'깡충깡충!', bear:'어흥! 포근해요', elephant:'뿌우~ 긴 코!', lion:'어흥! 멋져요', frog:'개굴개굴 점프!', duck:'꽥꽥 헤엄쳐요' };
-  const ANIMAL_SFX = { rabbit(){ sfx.hop(); }, bear(){ sfx.growl(); }, elephant(){ sfx.trumpet(); }, lion(){ sfx.roar(); }, frog(){ sfx.croak(); setTimeout(() => sfx.hop(), 200); }, duck(){ sfx.quack(); } };
-  $$('.fo-animal').forEach(el => el.addEventListener('click', (e) => {
+  }
+  foApples.forEach(a => {
+    a.addEventListener('pointerdown', (e) => {
+      if (foState !== 'fallen' || a.classList.contains('got')) return;
+      e.preventDefault();
+      const r = a.getBoundingClientRect();
+      const sr = forestScene.getBoundingClientRect();
+      a.classList.add('dragging');
+      a._w = r.width;
+      a._ox = e.clientX - r.left; a._oy = e.clientY - r.top;
+      a._sx = sr.left; a._sy = sr.top;
+      a.style.left = (r.left - sr.left) + 'px';
+      a.style.top = (r.top - sr.top) + 'px';
+      a.style.bottom = 'auto';
+      a.style.width = r.width + 'px';
+      try { a.setPointerCapture && a.setPointerCapture(e.pointerId); } catch {}
+      sfx.pop();
+    });
+    a.addEventListener('pointermove', (e) => {
+      if (!a.classList.contains('dragging')) return;
+      const x = e.clientX - a._sx - a._ox;
+      const y = e.clientY - a._sy - a._oy;
+      a.style.left = x + 'px'; a.style.top = y + 'px';
+      const over = foAnimalAt(a);
+      foAnimals.forEach(an => an.classList.toggle('hover', an === over));
+    });
+    const end = (e) => {
+      if (!a.classList.contains('dragging')) return;
+      a.classList.remove('dragging');
+      foAnimals.forEach(an => an.classList.remove('hover'));
+      const target = foAnimalAt(a);
+      if (target) { foFeed(a, target); return; }
+      // spring back to its grass spot
+      a.style.transition = 'opacity .16s ease, transform .16s ease';
+      a.style.opacity = '0'; a.style.transform = 'scale(.85)';
+      sfx.low();
+      setTimeout(() => { a.style.cssText = ''; }, 180);
+    };
+    a.addEventListener('pointerup', end);
+    a.addEventListener('pointercancel', end);
+  });
+  foAnimals.forEach(el => el.addEventListener('click', (e) => {
+    if (el.classList.contains('chomp')) return;
     const k = el.dataset.animal; if (!WORD[k]) return;
     const cls = (k === 'duck' || k === 'frog') ? 'wiggle' : 'jump';
     el.classList.remove('jump', 'wiggle'); void el.offsetWidth; el.classList.add(cls);
@@ -866,40 +1006,100 @@
   }));
 
   // ============================================================
-  // 4. HOT CUP MISSION
+  // 4. HOT CUP MISSION — swipe/blow across the steam to cool it
   // ============================================================
-  const hotScene = $('hot-scene'), hotCup = $('hot-cup'), hotResetBtn = $('hot-reset');
-  const steamEls = $$('.steam');
-  const hotDots = $$('#hot-progress .m-dot');
-  let hotCount = 0, hotDone = false, hotTimer = null;
+  const hotScene = $('hot-scene'), hotCup = $('hot-cup'), hotResetBtn = $('hot-reset'), hotStage = $('hot-stage');
+  const hotWisps = $$('#hot-steam .steam');
+  const hotFill = $('hot-fill'), hotHint = $('hot-hint');
+  const HOT_N = hotWisps.length;
+  let hotHeat = [], hotDone = false, hotTimer = null, hotDown = false, hotLast = null, hotSaid = false, hotSfxAt = 0;
+  function hotRender(){
+    const t = hotHeat.reduce((a, b) => a + b, 0) / Math.max(1, HOT_N);
+    hotFill.style.width = Math.max(0, Math.round(t * 100)) + '%';
+    hotWisps.forEach((w, i) => {
+      const h = Math.max(0, Math.min(1, hotHeat[i]));
+      w.style.opacity = String(Math.round(h * 95) / 100);
+      w.style.transform = `translate(${Math.round(w._px || 0)}px, ${Math.round((w._py || 0) - (1 - h) * 26)}px) scale(${(0.55 + 0.45 * h).toFixed(2)}) rotate(${Math.round(w._pr || 0)}deg)`;
+    });
+    return t;
+  }
   function hotReset(){
     clearTimeout(hotTimer);
-    hotCount = 0; hotDone = false;
+    hotHeat = new Array(HOT_N).fill(1);
+    hotWisps.forEach(w => { w._px = 0; w._py = 0; w._pr = 0; });
+    hotDone = false; hotSaid = false; hotDown = false; hotLast = null;
     hotScene.classList.remove('cool'); hotCup.classList.remove('cool');
-    steamEls.forEach(s => s.classList.remove('blown'));
-    hotDots.forEach(d => d.classList.remove('on'));
     hotResetBtn.classList.remove('show');
+    hotHint.textContent = '김 위를 후~ 쓸어서 식혀요!';
+    hotRender();
   }
-  function hotBlow(e){
+  function hotCool(){
     if (hotDone) return;
-    sfx.blow();
-    if (hotCount === 0) sayIds([V.BLOW]);
-    const s = steamEls[hotCount];
-    if (s) s.classList.add('blown');
-    hotCount++;
-    if (hotDots[hotCount - 1]) hotDots[hotCount - 1].classList.add('on');
-    burst(e.clientX, e.clientY, 6, '💨');
-    if (hotCount >= 3) {
-      hotDone = true;
-      hotScene.classList.add('cool'); hotCup.classList.add('cool');
-      sfx.cool();
-      celebrate();
-      sayIds([V.COOL, V.PRAISE, V.SUPER], { delay: 0.25 });
-      hotTimer = setTimeout(() => hotResetBtn.classList.add('show'), 1200);
-    }
+    hotDone = true; hotDown = false;
+    hotHeat = hotHeat.map(() => 0);
+    hotRender();
+    hotScene.classList.add('cool'); hotCup.classList.add('cool');
+    hotHint.textContent = '시원해졌어요! ❄️';
+    sfx.cool(); celebrate();
+    sayIds([V.COOL, V.PRAISE, V.SUPER], { delay: 0.2 });
+    hotTimer = setTimeout(() => hotResetBtn.classList.add('show'), 1300);
   }
-  hotCup.addEventListener('click', hotBlow);
-  $('hot-stage').addEventListener('click', (e) => { if (e.target === $('hot-stage')) hotBlow(e); });
+  function hotBlowAt(cx, cy, vx, vy){
+    if (hotDone) return;
+    const sr = hotStage.getBoundingClientRect();
+    const px = cx - sr.left, py = cy - sr.top;
+    let hitAny = false;
+    hotWisps.forEach((w, i) => {
+      const wr = w.parentElement.getBoundingClientRect();
+      const wx = wr.left - sr.left + wr.width / 2, wy = wr.top - sr.top + wr.height / 2;
+      const d = Math.hypot(px - wx, py - wy);
+      if (d < Math.max(72, sr.width * 0.24)) {
+        hitAny = true;
+        hotHeat[i] = Math.max(0, hotHeat[i] - 0.2);
+        w._px = (w._px || 0) + Math.max(-24, Math.min(24, vx * 0.5));
+        w._py = (w._py || 0) + Math.max(-18, Math.min(12, vy * 0.4));
+        w._pr = (w._pr || 0) + (vx >= 0 ? 1 : -1) * 8;
+        if (hotHeat[i] <= 0.01) { w._px += Math.max(-40, Math.min(40, vx)); w._py -= 14; }
+      }
+    });
+    if (!hitAny) return;
+    if (!hotSaid) { hotSaid = true; sayIds([V.BLOW]); }
+    const now = performance.now();
+    if (now - hotSfxAt > 260) { hotSfxAt = now; sfx.blow(); }
+    hotRender();
+    if (hotHeat.every(h => h <= 0.05)) hotCool();
+  }
+  function hotTap(cx, cy){
+    if (hotDone) return;
+    // gentle tap support for tiny fingers: cools a bit of every wisp
+    hotWisps.forEach((w, i) => {
+      hotHeat[i] = Math.max(0, hotHeat[i] - 0.11);
+      w._px = (w._px || 0) + rnd([-12, -6, 6, 12]);
+      w._py = (w._py || 0) - 8;
+    });
+    if (!hotSaid) { hotSaid = true; sayIds([V.BLOW]); }
+    if (Math.random() < 0.5) sfx.blow();
+    burst(cx, cy, 5, '💨');
+    hotRender();
+    if (hotHeat.every(h => h <= 0.05)) hotCool();
+  }
+  hotReset();
+  hotStage.addEventListener('pointerdown', (e) => {
+    if (hotDone) return;
+    hotDown = true;
+    hotLast = { x: e.clientX, y: e.clientY };
+    if (e.target.closest('#hot-cup')) hotTap(e.clientX, e.clientY);
+  });
+  hotStage.addEventListener('pointermove', (e) => {
+    if (!hotDown || hotDone || !hotLast) return;
+    const dx = e.clientX - hotLast.x, dy = e.clientY - hotLast.y;
+    if (Math.hypot(dx, dy) < 5) return;
+    hotLast = { x: e.clientX, y: e.clientY };
+    hotBlowAt(e.clientX, e.clientY, dx, dy);
+  });
+  const hotEnd = () => { hotDown = false; hotLast = null; };
+  window.addEventListener('pointerup', hotEnd);
+  window.addEventListener('pointercancel', hotEnd);
   hotResetBtn.addEventListener('click', hotReset);
 
   // ============================================================
@@ -952,86 +1152,203 @@
   cwResetBtn.addEventListener('click', cwReset);
 
   // ============================================================
-  // 6. WASH HANDS MISSION
+  // 6. WASH HANDS MISSION — scrub/rub gesture paints foam
   // ============================================================
-  const washScene = $('wash-scene'), washResetBtn = $('wash-reset');
-  const wBubbles = $$('.wbubble');
-  const washDots = $$('#wash-progress .m-dot');
-  let washCount = 0, washDone = false, washTimer = null;
+  const washScene = $('wash-scene'), washResetBtn = $('wash-reset'), washStage = $('wash-stage');
+  const washFill = $('wash-fill'), washFoam = $('wash-foam'), washHint = $('wash-hint'), washRinse = $('wash-rinse');
+  let washPct = 0, washDone = false, washScrubbing = false, washLastPt = null, washTimer = null, washLastFoam = 0, washSaid = false;
+  (function buildRinse(){
+    const drops = ['💧','💦','💧','💦','💧','💦','💧','💦'];
+    drops.forEach((d, i) => {
+      const sp = document.createElement('span');
+      sp.textContent = d;
+      sp.style.left = (3 + i * 12.5 + Math.random() * 5) + '%';
+      sp.style.animationDelay = (Math.random() * 0.7) + 's';
+      washRinse.appendChild(sp);
+    });
+  })();
+  function washSetPct(p){
+    washPct = Math.max(0, Math.min(100, p));
+    washFill.style.width = washPct.toFixed(1) + '%';
+  }
   function washReset(){
     clearTimeout(washTimer);
-    washCount = 0; washDone = false;
-    washScene.classList.remove('clean');
-    wBubbles.forEach(b => { b.classList.remove('popped'); });
-    washDots.forEach(d => d.classList.remove('on'));
+    washDone = false; washScrubbing = false; washLastPt = null; washSaid = false;
+    washSetPct(0);
+    washScene.classList.remove('clean', 'rinsing');
+    washFoam.classList.remove('rinsing');
+    washFoam.innerHTML = '';
     washResetBtn.classList.remove('show');
+    washHint.textContent = '손을 쓱쓱 문질러요!';
   }
-  wBubbles.forEach(b => b.addEventListener('click', (e) => {
-    if (washDone || b.classList.contains('popped')) return;
-    b.classList.add('popped');
-    sfx.pop(); sfx.bubbleUp();
-    burst(e.clientX, e.clientY, 7, '🫧');
-    washCount++;
-    if (washDots[washCount - 1]) washDots[washCount - 1].classList.add('on');
-    if (washCount >= 5) {
-      washDone = true;
-      washTimer = setTimeout(() => {
-        washScene.classList.add('clean');
-        sfx.tada();
-        celebrate();
-        sayIds([V.CLEAN, V.PRAISE, V.SUPER], { delay: 0.2 });
-        setTimeout(() => washResetBtn.classList.add('show'), 1000);
-      }, 260);
-    }
-  }));
+  function spawnFoam(x, y, big){
+    const r = washStage.getBoundingClientRect();
+    const px = x - r.left, py = y - r.top;
+    const size = big ? 34 + Math.random() * 16 : 14 + Math.random() * 24;
+    const el = document.createElement('span');
+    el.className = 'foam';
+    el.style.left = (px + (Math.random() - 0.5) * 24) + 'px';
+    el.style.top = (py + (Math.random() - 0.5) * 24) + 'px';
+    el.style.width = size.toFixed(0) + 'px'; el.style.height = size.toFixed(0) + 'px';
+    washFoam.appendChild(el);
+    while (washFoam.children.length > 90) washFoam.firstChild.remove();
+  }
+  function washFinish(){
+    if (washDone) return;
+    washDone = true; washScrubbing = false;
+    washHint.textContent = '🚿 헹궈요!';
+    washScene.classList.add('rinsing');
+    washFoam.classList.add('rinsing');
+    sfx.whoosh(); setTimeout(() => sfx.cool(), 350);
+    washTimer = setTimeout(() => {
+      washScene.classList.remove('rinsing');
+      washScene.classList.add('clean');
+      washFoam.innerHTML = '';
+      sfx.tada(); celebrate();
+      sayIds([V.CLEAN, V.PRAISE, V.SUPER], { delay: 0.2 });
+      washHint.textContent = '깨끗해졌어요! ✨';
+      washTimer = setTimeout(() => washResetBtn.classList.add('show'), 900);
+    }, 1100);
+  }
+  function washGain(amount){
+    if (washDone) return;
+    washSetPct(washPct + amount);
+    if (washPct >= 100) washFinish();
+  }
+  washStage.addEventListener('pointerdown', (e) => {
+    if (washDone) return;
+    e.preventDefault();
+    washScrubbing = true;
+    washLastPt = { x: e.clientX, y: e.clientY };
+    if (!washSaid) { washSaid = true; sayIds(['w089']); }
+    spawnFoam(e.clientX, e.clientY, true);
+    sfx.bubbleUp();
+    burst(e.clientX, e.clientY, 4, '🫧');
+    washGain(3);
+  });
+  washStage.addEventListener('pointermove', (e) => {
+    if (!washScrubbing || washDone) return;
+    if (!washLastPt) { washLastPt = { x: e.clientX, y: e.clientY }; return; }
+    const dx = e.clientX - washLastPt.x, dy = e.clientY - washLastPt.y;
+    const dist = Math.hypot(dx, dy);
+    if (dist < 1) return;
+    washLastPt = { x: e.clientX, y: e.clientY };
+    const now = performance.now();
+    if (now - washLastFoam > 34) { washLastFoam = now; spawnFoam(e.clientX, e.clientY, false); }
+    if (Math.random() < 0.18) sfx.bubbleUp();
+    washGain(Math.min(8, 1.4 + dist * 0.06));
+  });
+  const washEnd = () => { washScrubbing = false; washLastPt = null; };
+  window.addEventListener('pointerup', washEnd);
+  window.addEventListener('pointercancel', washEnd);
   washResetBtn.addEventListener('click', washReset);
 
   // ============================================================
-  // 7. SEATBELT MISSION
+  // 7. SEATBELT MISSION — drag the buckle into the latch (딸깍!)
   // ============================================================
-  const beltTrack = $('belt-track'), beltCar = $('belt-car'), beltHint = $('belt-hint'), beltResetBtn = $('seatbelt-reset');
+  const beltScene = $('seatbelt-scene'), beltRow = $('belt-row'), beltTongue = $('belt-tongue'), beltRail = $('belt-rail'), beltSlot = $('belt-slot');
+  const beltCar = $('belt-car'), beltHint = $('belt-hint'), beltResetBtn = $('seatbelt-reset');
   const beltDots = $$('#seatbelt-progress .m-dot');
-  let beltState = 'open';
+  let beltState = 'open', beltMaxDx = 0, beltDx = 0, beltDragging = false, beltStartX = 0, beltStartDx = 0, beltMoved = 0;
   let beltTimers = [], beltAnim = null;
+  function beltLayout(){
+    const max = Math.max(40, beltRail.clientWidth - beltTongue.offsetWidth);
+    beltMaxDx = max;
+    if (beltState === 'open' && !beltDragging) {
+      beltDx = beltMaxDx;
+      beltTongue.style.transform = `translateX(${beltDx}px)`;
+    }
+  }
   function beltReset(){
     beltTimers.forEach(clearTimeout); beltTimers = [];
     if (beltAnim) { try { beltAnim.cancel(); } catch {} beltAnim = null; }
-    beltState = 'open';
-    beltTrack.classList.remove('snapped');
-    beltCar.style.display = 'none';
-    beltCar.style.transform = '';
+    beltState = 'open'; beltDragging = false; beltMoved = 0;
+    beltRow.classList.remove('snapped'); beltRow.classList.add('idle');
+    beltSlot.classList.remove('lit');
+    beltCar.style.display = 'none'; beltCar.style.transform = '';
     beltDots.forEach(d => d.classList.remove('on'));
-    beltHint.textContent = '벨트를 딸깍! 눌러요';
+    beltTongue.querySelector('.bt-ic').textContent = '🔒';
+    beltTongue.style.transition = '';
+    beltHint.textContent = '벨트를 끌어다 딸깍!';
     beltResetBtn.classList.remove('show');
+    beltLayout();
+    requestAnimationFrame(beltLayout);
   }
-  function beltSnap(e){
+  function beltSnap(cx, cy){
     if (beltState !== 'open') return;
-    beltState = 'snapped';
-    beltTrack.classList.add('snapped');
-    sfx.click(); sfx.tada();
+    beltState = 'snapped'; beltDragging = false;
+    beltRow.classList.remove('idle'); beltRow.classList.add('snapped');
+    beltSlot.classList.add('lit');
+    beltTongue.style.transition = 'transform .16s cubic-bezier(.34,1.6,.64,1)';
+    beltDx = -8;
+    beltTongue.style.transform = `translateX(${beltDx}px)`;
+    beltTongue.querySelector('.bt-ic').textContent = '🔓';
+    sfx.snap(); sfx.click();
     sayIds([V.BELT]);
     beltDots[0].classList.add('on');
-    beltHint.textContent = '딸깍! 이제 출발해요!';
-    burst(e.clientX, e.clientY, 7, '✨');
+    beltHint.textContent = '딸깍! 안전벨트!';
+    burst(cx, cy, 8, '✨');
     beltTimers.push(setTimeout(() => {
       beltDots[1].classList.add('on');
       beltCar.style.display = 'block';
-      const W = beltTrack.clientWidth * 1.25;
+      const W = beltScene.clientWidth;
       beltAnim = beltCar.animate([
-        { transform: `translateX(${-0.2 * W}px)` }, { transform: `translateX(${1.25 * W}px)` }
-      ], { duration: 2300, easing: 'cubic-bezier(.3,.5,.5,1)', fill: 'forwards' });
+        { transform: `translateX(${-0.35 * W}px)` },
+        { transform: `translateX(${1.18 * W}px)` }
+      ], { duration: 2200, easing: 'cubic-bezier(.3,.5,.5,1)' });
       sfx.honk(); setTimeout(() => sfx.honk(), 600);
       beltHint.textContent = '부릉부릉! 안전하게 출발!';
-    }, 900));
+    }, 650));
     beltTimers.push(setTimeout(() => {
       celebrate();
       sayIds([V.PRAISE, V.SUPER]);
       beltResetBtn.classList.add('show');
-    }, 1700));
+    }, 1450));
   }
-  $('belt-left').addEventListener('click', beltSnap);
-  $('belt-right').addEventListener('click', beltSnap);
+  beltTongue.addEventListener('pointerdown', (e) => {
+    if (beltState !== 'open') return;
+    e.preventDefault();
+    beltDragging = true; beltMoved = 0;
+    beltStartX = e.clientX; beltStartDx = beltDx;
+    beltTongue.style.transition = 'none';
+    beltTongue.style.cursor = 'grabbing';
+    try { beltTongue.setPointerCapture && beltTongue.setPointerCapture(e.pointerId); } catch {}
+  });
+  beltTongue.addEventListener('pointermove', (e) => {
+    if (!beltDragging || beltState !== 'open') return;
+    const dxMove = e.clientX - beltStartX;
+    beltMoved = Math.max(beltMoved, Math.abs(dxMove));
+    let nd = beltStartDx + dxMove;
+    // soft elastic resistance at the far end
+    if (nd > beltMaxDx) nd = beltMaxDx + (nd - beltMaxDx) * 0.15;
+    if (nd < -12) nd = -12 + (nd + 12) * 0.2;
+    nd = Math.max(-12, Math.min(beltMaxDx + 16, nd));
+    beltDx = nd;
+    beltTongue.style.transform = `translateX(${beltDx.toFixed(1)}px) rotate(${Math.max(-8, Math.min(8, dxMove * 0.025)).toFixed(1)}deg)`;
+    beltSlot.classList.toggle('lit', beltDx < beltMaxDx * 0.16);
+    if (beltDx < beltMaxDx * 0.16 && Math.random() < 0.25) sfx.tick();
+  });
+  const beltPointerEnd = (e) => {
+    if (!beltDragging) return;
+    beltDragging = false;
+    beltTongue.style.cursor = '';
+    if (beltState !== 'open') return;
+    if (beltDx < beltMaxDx * 0.22 || beltMoved < 8) {
+      // reached the latch, or a gentle tap for tiny fingers
+      beltSnap(e.clientX, e.clientY);
+      return;
+    }
+    beltTongue.style.transition = 'transform .34s cubic-bezier(.34,1.5,.64,1)';
+    beltDx = beltMaxDx;
+    beltTongue.style.transform = `translateX(${beltDx}px)`;
+    beltSlot.classList.remove('lit');
+    sfx.low();
+    toast('벨트를 왼쪽 딸깍 자리까지 끌어 주세요!');
+  };
+  beltTongue.addEventListener('pointerup', beltPointerEnd);
+  beltTongue.addEventListener('pointercancel', beltPointerEnd);
   beltResetBtn.addEventListener('click', beltReset);
+  window.addEventListener('resize', () => { if (currentApp === 'seatbelt') beltLayout(); });
 
   // ============================================================
   // 8. SWITCH & DOORS
@@ -1272,6 +1589,35 @@
   }
 
   // ============================================================
+  // 14-2. SAFETY HUB — danger cards
+  // ============================================================
+  const DANGERS = [
+    { ko: '콘센트', en: 'Outlet · No, no!', img: 'tiles/safety-outlet.webp', bg: '#FFF0D1', say: '콘센트·가위·약은 안 돼요!', sfx: 'buzz' },
+    { ko: '가위', en: 'Scissors · No, no!', emoji: '✂️', bg: '#FFE6EC', say: '만지지 않아요!', sfx: 'buzz' },
+    { ko: '약', en: 'Medicine · No, no!', emoji: '💊', bg: '#E3F4FF', say: '위험할 땐 엄마·아빠!', sfx: 'low' }
+  ];
+  let dangerIdx = 0;
+  function showDanger(i){
+    dangerIdx = (i + DANGERS.length) % DANGERS.length;
+    const d = DANGERS[dangerIdx];
+    const pic = $('danger-pic');
+    pic.style.setProperty('--dbg', d.bg);
+    pic.innerHTML = d.img ? `<img src="${d.img}" alt="${d.ko}"/>` : `<span class="sc-emoji">${d.emoji}</span>`;
+    $('danger-ko').textContent = d.ko;
+    $('danger-en').textContent = d.en;
+    $('danger-say').textContent = d.say + ' 손대지 말고 어른을 불러요!';
+    if (sfx[d.sfx]) sfx[d.sfx]();
+    sayPhrase(d.say);
+  }
+  $$('[data-danger]').forEach(btn => btn.addEventListener('click', (e) => {
+    $('danger-overlay').classList.add('show');
+    showDanger(0);
+    burst(e.clientX, e.clientY, 6, '⚠️');
+  }));
+  $('danger-next').addEventListener('click', () => showDanger(dangerIdx + 1));
+  $('danger-close').addEventListener('click', () => { $('danger-overlay').classList.remove('show'); sfx.pop(); });
+
+  // ============================================================
   // 14. GALLERY
   // ============================================================
   function openGallery(key, customItems = null, customTitle = null, startIndex = 0){
@@ -1436,17 +1782,39 @@
   });
 
   // ============================================================
-  // 17. MUSIC (Real copyright-free vocal Korean kids songs!)
+  // 17. MUSIC — true classic nursery rhyme melodies (music-box + felt piano)
   // ============================================================
   const musicGrid = $('music-grid');
-  const songsPlayer = $('songs-player');
-  let activeSongKey = null, songStopTimer = null, songToken = 0;
+  let activeSongKey = null, songStopTimer = null, songToken = 0, songSrc = null;
   function stopSong(){
     songToken++;
     clearTimeout(songStopTimer);
-    if (songsPlayer) { try { songsPlayer.pause(); } catch {} }
+    if (songSrc) { try { songSrc.onended = null; songSrc.stop(); } catch {} songSrc = null; }
+    if (fallbackAudio.songs) { try { fallbackAudio.songs.pause(); } catch {} }
     activeSongKey = null;
     $$('.music-btn').forEach(x => x.classList.remove('playing'));
+  }
+  function startSongBuffer(s, tok){
+    const ctx = getAudio();
+    if (audioLog.length > 120) audioLog.shift();
+    audioLog.push({ name: 'songs:' + s.key, start: s.seg[0], dur: s.seg[1], via: ctx ? 'webAudio' : 'audioEl', t: Date.now() });
+    if (ctx) {
+      try { if (ctx.state === 'suspended') ctx.resume(); } catch {}
+      loadSprite('songs').then(buf => {
+        if (tok !== songToken) return;
+        try {
+          const src = ctx.createBufferSource();
+          src.buffer = buf; src.connect(ctx.destination);
+          songSrc = src;
+          src.onended = () => { if (songSrc === src) songSrc = null; };
+          const off = Math.max(0, Math.min(s.seg[0], Math.max(0, buf.duration - 0.05)));
+          const len = Math.max(0.05, Math.min(s.seg[1] + 0.05, Math.max(0.05, buf.duration - off)));
+          src.start(0, off, len);
+        } catch { fallbackPlay('songs', s.seg[0], s.seg[1], playback); }
+      }).catch(() => fallbackPlay('songs', s.seg[0], s.seg[1], playback));
+    } else {
+      fallbackPlay('songs', s.seg[0], s.seg[1], playback);
+    }
   }
   SONGS.forEach((s) => {
     const b = document.createElement('button');
@@ -1460,17 +1828,12 @@
       stopSong();
       if (!soundOn) { toast('위쪽 🔊 소리를 켜 주세요!'); return; }
       const tok = songToken;
-      const [start, dur] = s.seg;
       activeSongKey = s.key;
       b.classList.add('playing');
       burst(e.clientX, e.clientY, 10, '🎵');
       toast('🎵 ' + s.name + ' 재생 중! (다시 누르면 멈춤)');
-      try {
-        songsPlayer.currentTime = start;
-        const p = songsPlayer.play();
-        if (p && p.catch) p.catch(() => { if (tok === songToken) { stopSong(); toast('소리 재생을 다시 눌러 주세요.'); } });
-      } catch {}
-      songStopTimer = setTimeout(() => { if (tok === songToken) stopSong(); }, (dur + 0.15) * 1000);
+      startSongBuffer(s, tok);
+      songStopTimer = setTimeout(() => { if (tok === songToken) stopSong(); }, (s.seg[1] + 0.2) * 1000);
     });
     musicGrid.appendChild(b);
   });

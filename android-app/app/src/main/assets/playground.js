@@ -1764,7 +1764,7 @@
       const want = emgGuide.num[emgGuide.step];
       const key = dialKeysByNum[want];
       if (key) key.classList.add('guide-target');
-      txt.textContent = (isFire ? '🚒' : '🚓') + ` 반짝이는 ${want}를 눌러요!`;
+      txt.textContent = (isFire ? '🚒' : '🚓') + ` 반짝이는 ${want}${want === '1' ? '을' : '를'} 눌러요!`;
     } else {
       $('btn-call').classList.add('guide-target');
       txt.textContent = '이제 초록 버튼을 눌러요!';

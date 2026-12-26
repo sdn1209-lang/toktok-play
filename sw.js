@@ -1,4 +1,4 @@
-const CACHE = 'toktok-playground-v4';
+const CACHE = 'toktok-playground-v5';
 const ASSETS = [
  "./",
  "./index.html",

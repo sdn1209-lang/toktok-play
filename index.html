@@ -657,6 +657,12 @@ input{user-select:text;-webkit-user-select:text}
 .modal-card button{cursor:pointer}
 @media(min-width:700px){#app{max-width:620px;margin:auto}}
 </style>
+<link rel="manifest" href="./manifest.json"/>
+<link rel="apple-touch-icon" href="./garden192.png"/>
+<meta name="apple-mobile-web-app-capable" content="yes"/>
+<meta name="apple-mobile-web-app-status-bar-style" content="default"/>
+<meta name="apple-mobile-web-app-title" content="톡톡 놀이폰"/>
+<meta name="mobile-web-app-capable" content="yes"/>
 </head>
 <body>
 <div id="app">
@@ -1222,7 +1228,9 @@ input{user-select:text;-webkit-user-select:text}
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:6px">
       <button class="wood-btn" id="test-voice" style="padding:8px 15px">사과 소리 확인</button>
       <button class="wood-btn" id="modal-lock-btn" style="padding:8px 15px">🔓 잠금 끄기</button>
+      <button class="wood-btn" id="btn-pin" style="padding:8px 15px;display:none">🔒 아기 잠금(화면 고정)</button>
     </div>
+    <p id="guide-pin-note" style="display:none"><strong>📱 앱 모드 · 🔒 아기 잠금(화면 고정)</strong><br/>앱에서는 위쪽 <b>🔒 아기 잠금</b> 버튼을 한 번 누르면 화면 고정까지 걸려요. (한국어 폰은 처음에 <b>'고정'</b> 확인 창이 뜰 수 있어요.) 풀 때는 뒤로가기·최근 앱 버튼을 길게 눌러 화면 고정을 먼저 푼 뒤, 잠금 버튼을 <b>3초 동안 꾹</b> 누르세요.</p>
     <p><strong>1. 놀이폰 안에서 놀이 바꾸기</strong><br/>놀이 안의 <b>⌂ 홈</b> 버튼은 한 번만 누르면 바로 놀이폰 홈으로 나와요. 놀이폰 홈에서 <b>뒤로 가기</b>를 눌러도 앱이 꺼지지 않고 놀이폰에 그대로 있어요.</p>
     <p><strong>2. 부모 설정 · 한/EN · 소리 잠그기</strong><br/>위쪽 <b>잠금</b> 버튼을 켜면 부모 설정과 한/EN·소리 버튼이 잠겨요. 풀 때는 잠금 버튼을 <b>3초 동안 꾹</b>. 부모 설정은 잠금과 상관없이 <b>3초 동안 꾹</b> 눌러야 열려요.</p>
     <p><strong>3. 스마트폰 홈 버튼으로 앱이 빠져나가지 않게 — 앱 고정 / 사용법 유도</strong><br/>놀이폰은 앱 안에서만 잠글 수 있고, 스마트폰의 <b>홈 버튼·최근 앱 버튼</b> 자체를 막는 것은 휴대폰 설정에서 해야 해요.</p>
@@ -1241,5 +1249,6 @@ input{user-select:text;-webkit-user-select:text}
 <script src="./voice-map.js"></script>
 <script src="./voice-sprites.js"></script>
 <script src="./playground.js?v=9"></script>
+<script>if('serviceWorker' in navigator){window.addEventListener('load',()=>{navigator.serviceWorker.register('./sw.js').catch(()=>{});});}</script>
 </body>
 </html>

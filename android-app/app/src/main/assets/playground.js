@@ -562,15 +562,24 @@
   updateClock(); setInterval(updateClock, 20000);
 
   const btnLang = $('btn-lang'), btnLockTop = $('btn-lock-top'), btnGuide = $('btn-guide'), btnSoundTop = $('btn-sound-top'), modalLockBtn = $('modal-lock-btn');
+  // Android APK(WebView) mode: native screen-pinning bridge provided by MainActivity.java
+  const NATIVE = !!(window.ToktokAndroid && window.ToktokAndroid.startLockTask);
+  function nativeStartPin(){ if (NATIVE) { try { window.ToktokAndroid.startLockTask(); } catch {} } }
+  function nativeStopPin(){ if (NATIVE) { try { window.ToktokAndroid.stopLockTask(); } catch {} } }
   function syncToggles(){
     btnLang.textContent = dualLang ? '한/EN' : '한글만';
     btnLang.classList.toggle('on', dualLang);
-    btnLockTop.textContent = isLocked ? '🔒 잠금됨' : '🔓 잠금';
+    btnLockTop.textContent = isLocked ? '🔒 잠금됨' : (NATIVE ? '🔒 아기 잠금' : '🔓 잠금');
     btnLockTop.classList.toggle('on', isLocked);
     btnSoundTop.textContent = soundOn ? '🔊' : '🔇';
     btnSoundTop.classList.toggle('on', soundOn);
     if (modalLockBtn) modalLockBtn.textContent = isLocked ? '🔓 잠금 끄기' : '🔒 잠금 켜기';
     $$('[data-sound-btn]').forEach(b => b.textContent = soundOn ? '🔊' : '🔇');
+  }
+  if (NATIVE) {
+    if (btnGuide) btnGuide.textContent = '설정'; // keep the status bar from overflowing on phones
+    const pinBtn0 = $('btn-pin'); if (pinBtn0) pinBtn0.style.display = '';
+    const pinNote0 = $('guide-pin-note'); if (pinNote0) pinNote0.style.display = '';
   }
   syncToggles();
 
@@ -614,11 +623,13 @@
     onTap: () => {
       isLocked = true; prefs.setItem('garden-locked', '1'); syncToggles();
       tone(320, 0.14, 'triangle', 0.2);
-      toast('🔒 잠금! 해제는 3초 꾹 누르세요');
+      if (NATIVE) { nativeStartPin(); toast('🔒 아기 잠금! 화면 고정 중 — 해제는 3초 꾹'); }
+      else toast('🔒 잠금! 해제는 3초 꾹 누르세요');
     },
     onHold: () => {
       isLocked = false; prefs.setItem('garden-locked', '0'); syncToggles();
       tone(560, 0.14, 'triangle', 0.2);
+      if (NATIVE) nativeStopPin();
       toast('🔓 잠금이 풀렸어요');
     },
     hint: '3초 동안 꾹 누르면 잠금이 풀려요'
@@ -653,9 +664,32 @@
   });
   if (modalLockBtn) modalLockBtn.addEventListener('click', () => {
     isLocked = !isLocked; prefs.setItem('garden-locked', isLocked ? '1' : '0'); syncToggles();
-    if (isLocked) { guideModal.classList.remove('show'); toast('🔒 잠금! 해제는 3초 꾹 누르세요'); }
+    if (isLocked) {
+      guideModal.classList.remove('show');
+      if (NATIVE) { nativeStartPin(); toast('🔒 아기 잠금! 화면 고정 중 — 해제는 3초 꾹'); }
+      else toast('🔒 잠금! 해제는 3초 꾹 누르세요');
+    } else nativeStopPin();
+  });
+  const pinBtn = $('btn-pin');
+  if (pinBtn) pinBtn.addEventListener('click', () => {
+    isLocked = true; prefs.setItem('garden-locked', '1'); syncToggles();
+    guideModal.classList.remove('show');
+    nativeStartPin();
+    toast('🔒 아기 잠금! 화면 고정 중 — 해제는 3초 꾹');
   });
   $('btn-close-guide').addEventListener('click', () => guideModal.classList.remove('show'));
+
+  // Native screen-pinning state sync (APK only): if pinning ends outside the app, reflect it
+  if (NATIVE) {
+    let wasPinned = false;
+    setInterval(() => {
+      let pinned = false;
+      try { pinned = !!window.ToktokAndroid.isLockTaskActive(); } catch {}
+      if (wasPinned && !pinned) toast('화면 고정이 풀렸어요 — 잠금을 풀려면 3초 꾹 누르세요');
+      wasPinned = pinned;
+      if (pinned && !isLocked) { isLocked = true; prefs.setItem('garden-locked', '1'); syncToggles(); }
+    }, 1500);
+  }
 
   // ============================================================
   // Home paging

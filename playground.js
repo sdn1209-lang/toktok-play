@@ -1098,7 +1098,7 @@
       const d = Math.hypot(px - wx, py - wy);
       if (d < Math.max(72, sr.width * 0.24)) {
         hitAny = true;
-        hotHeat[i] = Math.max(0, hotHeat[i] - 0.2);
+        hotHeat[i] = Math.max(0, hotHeat[i] - 0.08);
         w._px = (w._px || 0) + Math.max(-24, Math.min(24, vx * 0.5));
         w._py = (w._py || 0) + Math.max(-18, Math.min(12, vy * 0.4));
         w._pr = (w._pr || 0) + (vx >= 0 ? 1 : -1) * 8;
@@ -1137,7 +1137,7 @@
   hotStage.addEventListener('pointermove', (e) => {
     if (!hotDown || hotDone || !hotLast) return;
     const dx = e.clientX - hotLast.x, dy = e.clientY - hotLast.y;
-    if (Math.hypot(dx, dy) < 5) return;
+    if (Math.hypot(dx, dy) < 18) return;
     hotLast = { x: e.clientX, y: e.clientY };
     hotBlowAt(e.clientX, e.clientY, dx, dy);
   });
@@ -1728,14 +1728,18 @@
         box.scrollLeft = startIndex * slideW;
       });
     }
+    let snapSpeakTimer = null;
     box.onscroll = () => {
-      const pos = Math.round(box.scrollLeft / ((box.children[0] ? box.children[0].offsetWidth : 300) + 14));
-      if (pos !== previous && items[pos]) {
-        previous = pos;
-        const it = items[pos];
-        if (it.p && (typeof phraseSprites !== 'undefined') && phraseSprites[it.p]) speakItemWithPhrase(it.ko, it.en, it.p);
-        else speakItem(it.ko, it.en);
-      }
+      clearTimeout(snapSpeakTimer);
+      snapSpeakTimer = setTimeout(() => {
+        const pos = Math.round(box.scrollLeft / ((box.children[0] ? box.children[0].offsetWidth : 300) + 14));
+        if (pos !== previous && items[pos]) {
+          previous = pos;
+          const it = items[pos];
+          if (it.p && (typeof phraseSprites !== 'undefined') && phraseSprites[it.p]) speakItemWithPhrase(it.ko, it.en, it.p);
+          else speakItem(it.ko, it.en);
+        }
+      }, 140);
     };
     const first = items[startIndex] || items[0];
     if (first && !first.mission) {
